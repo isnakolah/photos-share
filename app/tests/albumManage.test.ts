@@ -16,13 +16,14 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const DANIEL = id(901)
 const AMINA = id(902)
 const OTIENO = id(903)
+const KAMAU = id(904)
 
 // Two photos each from Daniel (admin, owner), Amina (editor); Otieno has an account but isn't in the album
 let assets: Array<{ id: string, owner: string }>
 let album: { id: string, albumName: string, assetCount: number, albumThumbnailAssetId: null, albumUsers: Array<{ user: { id: string, name: string }, role: string }> }
 let albumDeleted = false
 const trashed: string[] = []
-const people = [{ id: DANIEL, name: 'Daniel', email: 'd@example.com' }, { id: AMINA, name: 'Amina', email: 'a@example.com' }, { id: OTIENO, name: 'Otieno', email: 'o@example.com' }]
+const people = [{ id: DANIEL, name: 'Daniel', email: 'd@example.com' }, { id: AMINA, name: 'Amina', email: 'a@example.com' }, { id: OTIENO, name: 'Otieno', email: 'o@example.com' }, { id: KAMAU, name: 'Kamau', email: 'k@example.com' }]
 const userOf = (h: Record<string, string>) => people.find(p => h.Authorization === 'Bearer tok-' + p.id)
 
 function reset () {
@@ -156,7 +157,7 @@ describe('album management', () => {
     expect((await call('amina', 'GET', `/albums/${ALBUM}/people`)).status).toBe(403)
     const r = await call('daniel', 'GET', `/albums/${ALBUM}/people`)
     expect(r.body.members.map((m: { name: string, role: string }) => m.name + ':' + m.role)).toEqual(['Daniel:owner', 'Amina:editor'])
-    expect(r.body.others).toEqual([{ id: OTIENO, name: 'Otieno', email: 'o@example.com' }])
+    expect(r.body.others).toEqual([{ id: KAMAU, name: 'Kamau', email: 'k@example.com' }, { id: OTIENO, name: 'Otieno', email: 'o@example.com' }])
   })
 
   it('adds an existing account without a link, changes roles, and removes people', async () => {
@@ -173,6 +174,17 @@ describe('album management', () => {
     expect((await call('amina', 'GET', `/albums/${ALBUM}/people`)).status).toBe(403)
     expect((await call('amina', 'POST', `/albums/${ALBUM}/assets/delete`, { ids: [id(1)] })).status).toBe(404)
     expect((await call('daniel', 'DELETE', `/albums/${ALBUM}/people/${DANIEL}`)).status).toBe(400)
+  })
+
+  it('adds several people at once, all with the same role', async () => {
+    expect((await call('daniel', 'POST', `/albums/${ALBUM}/people`, { userIds: [AMINA, 'nope'], role: 'editor' })).status).toBe(400)
+    expect((await call('daniel', 'POST', `/albums/${ALBUM}/people`, { userIds: [], role: 'editor' })).status).toBe(400)
+    expect((await call('amina', 'POST', `/albums/${ALBUM}/people`, { userIds: [KAMAU], role: 'editor' })).status).toBe(403)
+    const r = await call('daniel', 'POST', `/albums/${ALBUM}/people`, { userIds: [AMINA, KAMAU, AMINA, DANIEL], role: 'editor' })
+    expect(r).toEqual({ status: 200, body: { added: 2 } })
+    expect(album.albumUsers.filter(x => x.user.id === AMINA || x.user.id === KAMAU).map(x => x.user.name + ':' + x.role)).toEqual(['Amina:editor', 'Kamau:editor'])
+    await forget()
+    expect((await call('daniel', 'GET', `/albums/${ALBUM}/people`)).body.others).toEqual([])
   })
 
   it('renames and deletes the album (owner only), optionally trashing own photos', async () => {

@@ -82,6 +82,7 @@ export function TopBar (props: { account?: Account }) {
             </summary>
             <div class="account-popover">
               <p class="account-email">{props.account.email}</p>
+              <a class="btn btn-ghost btn-block account-link" href="/account/password">Change password</a>
               <form method="post" action="/logout"><button class="btn btn-ghost btn-block" type="submit">Sign out</button></form>
             </div>
           </details>

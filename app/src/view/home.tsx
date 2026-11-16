@@ -1,4 +1,5 @@
 import { Avatar, Page, Sticker } from './layout'
+import { PeoplePicker } from './people'
 import { ASSET_VERSION } from '../version'
 import type { Account } from '../account/session'
 
@@ -100,7 +101,9 @@ export function Home (props: HomeProps) {
 
       {props.canCreate && (
         <dialog id="album-dialog" aria-labelledby="album-dialog-title">
+          {/* Step 1: name it */}
           <form id="album-form" method="dialog">
+            <p class="dialog-step" aria-hidden="true">Step 1 of 2</p>
             <h2 id="album-dialog-title">New album</h2>
             <p class="dialog-sub">Give it a name your friends will recognise.</p>
             <label class="field">
@@ -109,8 +112,24 @@ export function Home (props: HomeProps) {
             </label>
             <p class="form-error" id="album-error" hidden></p>
             <div class="dialog-actions">
-              <button class="btn btn-primary" type="submit">Create album</button>
+              <button class="btn btn-primary" type="submit">Next: add people</button>
               <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+            </div>
+          </form>
+          {/* Step 2: who's in it (the album exists by now) */}
+          <form id="album-people" method="dialog" hidden>
+            <p class="dialog-step" aria-hidden="true">Step 2 of 2</p>
+            <h2 id="album-people-title">Who's in <span id="album-people-name"></span>?</h2>
+            <p class="dialog-sub">Tick friends who already have an account. It shows up on their home page straight away.</p>
+            <PeoplePicker id="new-album-people" label="Add people"/>
+            <p class="muted" id="album-people-none" hidden>No one else has an account yet. Send the invite link and they'll make one in a minute.</p>
+            <p class="form-error" id="album-people-error" hidden></p>
+            <div class="invite-inline">
+              <span>Someone new?</span>
+              <button class="btn btn-ghost btn-sm" type="button" id="album-copy-link">Copy invite link</button>
+            </div>
+            <div class="dialog-actions">
+              <a class="btn btn-primary" id="album-open" href="/">Open the album</a>
             </div>
           </form>
         </dialog>

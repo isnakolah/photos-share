@@ -20,8 +20,12 @@ const ALBUM = '11111111-2222-4333-8444-555555555555'
 const ASSET = '99999999-2222-4333-8444-555555555555'
 const b64 = (s: string) => Buffer.from(s).toString('base64')
 
-interface User { id: string, name: string, email: string, password: string, isAdmin: boolean }
-const users: User[] = [{ id: 'u-daniel', name: 'Daniel', email: 'daniel@example.com', password: 'host-pass-1', isAdmin: true }]
+interface User { id: string, name: string, email: string, password: string, isAdmin: boolean, mustChange?: boolean }
+const users: User[] = [
+  { id: 'u-daniel', name: 'Daniel', email: 'daniel@example.com', password: 'host-pass-1', isAdmin: true },
+  // The host reset her password in Immich, so Immich wants a new one
+  { id: 'u-wanjiru', name: 'Wanjiru', email: 'wanjiru@example.com', password: 'temp-pass-9', isAdmin: false, mustChange: true }
+]
 // Immich v3 shape: the owner is the albumUsers entry with role 'owner'
 const album = { id: ALBUM, albumName: 'Beach', assetCount: 3, albumThumbnailAssetId: null as string | null, albumUsers: [{ user: { id: 'u-daniel', name: 'Daniel' }, role: 'owner' }] as Array<{ user: { id: string, name: string }, role: string }> }
 const isMember = (id: string) => album.albumUsers.some(x => x.user.id === id)
@@ -72,7 +76,16 @@ describe('accounts', () => {
       if (p === '/timeline/buckets') return json([])
       if (p === '/auth/login') {
         const user = users.find(x => x.email === body.email && x.password === body.password)
-        return user ? json({ accessToken: 'tok-' + user.id, userId: user.id, name: user.name, userEmail: user.email, isAdmin: user.isAdmin }) : json({ message: 'bad' }, 401)
+        return user
+          ? json({ accessToken: 'tok-' + user.id, userId: user.id, name: user.name, userEmail: user.email, isAdmin: user.isAdmin, shouldChangePassword: !!user.mustChange })
+          : json({ message: 'bad' }, 401)
+      }
+      if (p === '/auth/change-password' && method === 'POST') {
+        if (!me) return json({ message: 'Invalid user token' }, 401)
+        if (body.password !== me.password) return json({ message: 'Wrong password' }, 400)
+        me.password = body.newPassword
+        me.mustChange = false
+        return json({ id: me.id })
       }
       if (p === '/auth/logout') return json({})
       if (p === '/admin/users' && method === 'POST' && hostKey) {
@@ -255,6 +268,45 @@ describe('accounts', () => {
     const { forgetAlbumAccess } = await import('../src/account/access')
     forgetAlbumAccess('u-amina', ALBUM)
     expect((await create(aminaCookie)).status).toBe(403)
+  })
+
+  it('sends someone whose password was reset to choose a new one, then carries on', async () => {
+    const res = await form('/login', { email: 'wanjiru@example.com', password: 'temp-pass-9', next: '/s/beach' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/account/password?required=1&next=%2Fs%2Fbeach')
+    const cookie = cookieOf(res)
+    const page = await (await get('/account/password?required=1&next=%2Fs%2Fbeach', cookie)).text()
+    expect(page).toContain('Choose a new password')
+    expect(page).toContain('name="required" value="1"')
+
+    const change = (data: Record<string, string>) => form('/account/password', { next: '/s/beach', required: '1', ...data }, cookie)
+    expect((await change({ current: 'temp-pass-9', password: 'short', confirm: 'short' })).status).toBe(400)
+    expect(await (await change({ current: 'temp-pass-9', password: 'new-pass-123', confirm: 'new-pass-124' })).text()).toContain('don\'t match')
+    expect(await (await change({ current: 'wrong-one', password: 'new-pass-123', confirm: 'new-pass-123' })).text()).toContain('isn\'t the password you were given')
+    const ok = await change({ current: 'temp-pass-9', password: 'new-pass-123', confirm: 'new-pass-123' })
+    expect(ok.status).toBe(303)
+    expect(ok.headers.get('location')).toBe('/account/password?changed=1&next=%2Fs%2Fbeach')
+    expect(await (await get('/account/password?changed=1&next=%2Fs%2Fbeach', cookie)).text()).toContain('Password changed')
+
+    // Immich no longer asks, so signing in again goes straight through
+    const again = await form('/login', { email: 'wanjiru@example.com', password: 'new-pass-123', next: '/' })
+    expect(again.headers.get('location')).toBe('/')
+    resetLoginThrottle()
+  })
+
+  it('changes a password from the account menu and signs out other devices', async () => {
+    const signIn = async () => cookieOf(await form('/login', { email: 'wanjiru@example.com', password: 'new-pass-123', next: '/' }))
+    const phone = await signIn()
+    const laptop = await signIn()
+    expect(await (await get('/', laptop)).text()).toContain('href="/account/password"')
+    expect((await get('/account/password')).headers.get('location')).toBe('/login?next=%2Faccount%2Fpassword')
+
+    const ok = await form('/account/password', { current: 'new-pass-123', password: 'newer-pass-456', confirm: 'newer-pass-456', next: '/' }, laptop)
+    expect(ok.headers.get('location')).toBe('/account/password?changed=1&next=%2F')
+    expect(calls.at(-1)).toMatchObject({ path: '/api/auth/change-password', body: { password: 'new-pass-123', newPassword: 'newer-pass-456' } })
+    // The laptop stays signed in; the phone has to sign in again
+    expect((await get('/', laptop)).status).toBe(200)
+    expect((await get('/', phone)).headers.get('location')).toBe('/login')
   })
 
   it('signs out and ends the session', async () => {

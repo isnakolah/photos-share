@@ -855,6 +855,7 @@ html.dark .account-menu[open] summary, html.dark .account-menu summary:hover { b
 
 .account-email { margin: 0 0 12px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .account-popover form { margin: 0; }
+.account-popover .account-link { margin-bottom: 8px; }
 
 @media (max-width: 480px) {
   .account-name { display: none; }
@@ -1003,8 +1004,12 @@ html.dark .account-menu[open] summary, html.dark .account-menu summary:hover { b
 .message-card { text-align: left; }
 .message-card .btn { margin-top: 4px; }
 
+.account-wrap { display: flex; justify-content: center; padding-top: 56px; padding-bottom: 56px; }
+.auth-foot a { color: inherit; font-weight: 700; }
+
 @media (max-width: 480px) {
   .auth-card { padding: 30px 20px 22px; border-radius: 24px; }
+  .account-wrap { padding-top: 32px; }
   .auth-wrap { justify-content: flex-start; padding-top: 32px; }
 }
 
@@ -1279,6 +1284,8 @@ dialog h2 {
 
 .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .dialog-actions .btn-primary { flex: 1 1 auto; }
+.dialog-step { margin: 0 0 -10px; color: var(--muted); font: 700 12px/1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; }
+.invite-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 14px; border-top: 2px solid var(--line); color: var(--muted); font-size: 14px; font-weight: 600; }
 
 .qr {
   width: 196px;
@@ -1646,8 +1653,84 @@ dialog select,
 }
 
 .add-person { display: flex; flex-direction: column; gap: 10px; }
-.add-person .field select { width: 100%; min-height: 46px; font-size: 15px; }
-.add-person-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.add-person-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.add-person-row .btn { flex: 1 1 auto; }
+
+/* People picker: searchable list of tickable rows */
+.people-pick {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(34vh, 264px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-field);
+}
+.people-pick:empty { display: none; }
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.pick-row:hover { background: var(--soft); }
+.pick-row input { position: absolute; opacity: 0; pointer-events: none; }
+.pick-row:focus-within { outline: 2px solid var(--grape); outline-offset: -2px; }
+.pick-row:has(input:checked) { background: color-mix(in srgb, var(--grape) 16%, transparent); }
+.pick-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.pick-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-email { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-tick {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.pick-row:has(input:checked) .pick-tick { background: var(--grape); border-color: var(--grape); }
+.pick-row:has(input:checked) .pick-tick::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  margin-top: -2px;
+  border: solid #FFFFFF;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.people-pick-empty { margin: 0; font-size: 14px; }
+
+/* Radio version of .segmented, for the role choice */
+.segmented-sm { margin: 0; flex: 1 1 240px; }
+.segmented label { position: relative; display: block; cursor: pointer; }
+.segmented label input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label span {
+  display: block;
+  padding: 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  color: var(--muted);
+  font: 700 14px/1.2 var(--font-display);
+  text-align: center;
+  white-space: nowrap;
+}
+.segmented label input:checked + span {
+  border-color: var(--edge);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 2px 2px 0 var(--edge);
+}
+.segmented label input:focus-visible + span { outline: 2px solid var(--grape); outline-offset: 2px; }
 .field-note { margin: 0; color: var(--muted); font-size: 13px; }
 
 #toast {

@@ -4,6 +4,7 @@ import { apiUrl, getShareByKey, invalidateAllShares, invalidateShare, isKey, utc
 import { renderPage } from '../view/render'
 import { AuthPage, InviteInfo, MessagePage } from '../view/auth'
 import { AlbumCard, Home } from '../view/home'
+import { PasswordPage } from '../view/account'
 import { log } from '../utils/log'
 import { asyncHandler } from '../http'
 import { albumLinks, forgetAlbumLink, markDeleted, rememberAlbumLink, rememberMomentoDraft } from '../attribution/db'
@@ -16,6 +17,7 @@ import {
   Account,
   COOKIE_NAME,
   createSession,
+  deleteOtherSessions,
   deleteSession,
   loginAllowed,
   recordLoginFailure,
@@ -130,15 +132,31 @@ export function notFoundPage (res: express.Response): void {
   gateViews.notFound({} as express.Request, res)
 }
 
-async function signIn (email: string, password: string): Promise<Account | null> {
+interface SignedIn {
+  account: Account
+  // The host reset this password in Immich; ask for a new one before carrying on
+  mustChangePassword: boolean
+}
+
+async function signIn (email: string, password: string): Promise<SignedIn | null> {
   const r = await fetch(apiUrl() + '/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password })
   })
   if (!r.ok) return null
-  const b = await r.json() as { accessToken: string, userId: string, name: string, userEmail: string, isAdmin: boolean }
-  return { token: b.accessToken, userId: b.userId, name: b.name || email, email: b.userEmail || email, isAdmin: !!b.isAdmin }
+  const b = await r.json() as {
+    accessToken: string, userId: string, name: string, userEmail: string, isAdmin: boolean, shouldChangePassword?: boolean
+  }
+  return {
+    account: { token: b.accessToken, userId: b.userId, name: b.name || email, email: b.userEmail || email, isAdmin: !!b.isAdmin },
+    mustChangePassword: !!b.shouldChangePassword
+  }
+}
+
+/** The change-password page, keeping `next` so people end up where they were going. */
+function passwordPath (next: string, required = false): string {
+  return '/account/password?' + new URLSearchParams({ ...(required ? { required: '1' } : {}), next }).toString()
 }
 
 export function accountRouter (): express.Router {
@@ -183,17 +201,18 @@ export function accountRouter (): express.Router {
       return
     }
     const email = String(req.body?.email || '').trim().toLowerCase()
-    const account = await signIn(email, String(req.body?.password || ''))
-    if (!account) {
+    const signedIn = await signIn(email, String(req.body?.password || ''))
+    if (!signedIn) {
       recordLoginFailure(ip)
       log.warn('Sign-in failed for ' + email + ' from ' + ip)
       await authError(req, res, 401, 'login', 'That email and password don\'t match.')
       return
     }
-    const { sid, maxAgeMs } = createSession(account)
+    const { sid, maxAgeMs } = createSession(signedIn.account)
     setSidCookie(res, sid, maxAgeMs)
-    log('Signed in: ' + email + ' from ' + ip)
-    res.redirect(303, safeNext(req.body?.next))
+    log('Signed in: ' + email + ' from ' + ip + (signedIn.mustChangePassword ? ' (must change password)' : ''))
+    const next = safeNext(req.body?.next)
+    res.redirect(303, signedIn.mustChangePassword ? passwordPath(next, true) : next)
   }))
 
   router.post('/signup', noStore, asyncHandler(async (req, res) => {
@@ -237,12 +256,12 @@ export function accountRouter (): express.Router {
       return
     }
     recordSignup(ip)
-    const account = await signIn(email, password)
-    if (!account) {
+    const signedIn = await signIn(email, password)
+    if (!signedIn) {
       await authError(req, res, 502, 'login', 'Your account is ready. Sign in to continue.')
       return
     }
-    const { sid, maxAgeMs } = createSession(account)
+    const { sid, maxAgeMs } = createSession(signedIn.account)
     setSidCookie(res, sid, maxAgeMs)
     log('New account: ' + email + ' (' + name + ') from ' + ip + ' via album ' + share.link.album.id)
     // The album gate adds them to the album when they land on the invite
@@ -256,6 +275,62 @@ export function accountRouter (): express.Router {
     }
     res.clearCookie(COOKIE_NAME, { path: '/' })
     res.redirect(303, '/login')
+  }))
+
+  // ----- change password ----------------------------------------------------------
+
+  router.get('/account/password', noStore, (req, res) => {
+    if (!req.account) {
+      res.redirect(303, '/login?next=' + encodeURIComponent(req.originalUrl))
+      return
+    }
+    res.send(renderPage(<PasswordPage account={req.account} next={safeNext(req.query.next)}
+                                      required={req.query.required === '1'} changed={req.query.changed === '1'}/>))
+  })
+
+  /**
+   * Done with the person's own token, so Immich checks the current password
+   * itself and the host's API key is never involved. Immich then signs out
+   * their other devices and clears shouldChangePassword.
+   */
+  router.post('/account/password', noStore, asyncHandler(async (req, res) => {
+    const account = req.account
+    if (!account) {
+      res.redirect(303, '/login')
+      return
+    }
+    const next = safeNext(req.body?.next)
+    const required = req.body?.required === '1'
+    const ip = ipOf(req)
+    const fail = (status: number, error: string) => {
+      res.status(status).send(renderPage(<PasswordPage account={account} next={next} required={required} error={error}/>))
+    }
+    // Shares the sign-in throttle: a borrowed session shouldn't allow guessing
+    if (!loginAllowed(ip)) return fail(429, 'Too many tries. Wait 15 minutes, then try again.')
+    const current = String(req.body?.current || '')
+    const password = String(req.body?.password || '')
+    if (password.length < 8) return fail(400, 'Use a new password with at least 8 characters.')
+    if (password !== String(req.body?.confirm || '')) return fail(400, 'The two new passwords don\'t match.')
+    if (password === current) return fail(400, 'Pick a password that\'s different from the old one.')
+    try {
+      await immichCall('POST', '/auth/change-password', { password: current, newPassword: password }, { bearer: account.token })
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      if (status === 400) {
+        recordLoginFailure(ip)
+        return fail(400, required ? 'That isn\'t the password you were given.' : 'Your current password isn\'t right.')
+      }
+      if (status === 401) {
+        deleteSession(req.accountSid)
+        res.redirect(303, '/login?next=' + encodeURIComponent(passwordPath(next)))
+        return
+      }
+      log.error('Password change failed for ' + account.email + ': ' + e)
+      return fail(502, 'Couldn\'t change your password just now. Try again in a minute.')
+    }
+    const ended = deleteOtherSessions(account.userId, req.accountSid)
+    log(`Password changed: ${account.email} from ${ip}${ended ? ` (${ended} other sessions ended)` : ''}`)
+    res.redirect(303, '/account/password?' + new URLSearchParams({ changed: '1', next }).toString())
   }))
 
   // ----- home -------------------------------------------------------------------
@@ -547,22 +622,26 @@ export function accountRouter (): express.Router {
 
   const ROLES = new Set(['editor', 'viewer'])
 
-  // Add someone who already has an account (no invite link needed)
+  // Add people who already have an account (no invite link needed), in one go.
+  // Takes { userIds: [...] } or, from older pages, { userId }.
   api.post('/albums/:id/people', asyncHandler(async (req, res) => {
     const account = await requireOwner(req, res)
     if (!account) return
-    const userId = String(req.body?.userId || '')
+    const raw: unknown[] = Array.isArray(req.body?.userIds) ? req.body.userIds : [req.body?.userId]
+    const userIds = [...new Set(raw.map(String))].filter(id => id !== account.userId)
     const role = String(req.body?.role || 'editor')
-    if (!UUID.test(userId) || !ROLES.has(role)) {
-      res.status(400).json({ error: 'Pick a person and what they can do' })
+    if (!userIds.length || userIds.length > 100 || !userIds.every(id => UUID.test(id)) || !ROLES.has(role)) {
+      res.status(400).json({ error: 'Pick who to add and what they can do' })
       return
     }
     try {
-      await immichCall('PUT', '/albums/' + req.params.id + '/users', { albumUsers: [{ userId, role }] }, { bearer: account.token })
-      forgetAlbumAccess(userId, req.params.id)
+      await immichCall('PUT', '/albums/' + req.params.id + '/users', {
+        albumUsers: userIds.map(userId => ({ userId, role }))
+      }, { bearer: account.token })
+      for (const id of userIds) forgetAlbumAccess(id, req.params.id)
       forgetAlbumAccess(account.userId, req.params.id)
-      log(`${account.email} added ${userId} to album ${req.params.id} as ${role}`)
-      res.json({ ok: true })
+      log(`${account.email} added ${userIds.join(', ')} to album ${req.params.id} as ${role}`)
+      res.json({ added: userIds.length })
     } catch (e) { failed(res, e) }
   }))
 

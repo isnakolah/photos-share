@@ -66,6 +66,16 @@ export function deleteSession (sid: string | undefined): Account | undefined {
   return session
 }
 
+/**
+ * End every session this person has except the current one. Immich signs out
+ * their other devices when the password changes; this keeps ours in step, so
+ * no stale session lingers on a token Immich has already revoked.
+ */
+export function deleteOtherSessions (userId: string, keepSid: string | undefined): number {
+  return Number(openDb().prepare('DELETE FROM sessions WHERE user_id = ? AND sid_hash != ?')
+    .run(userId, keepSid ? hash(keepSid) : '').changes)
+}
+
 export function sidFromCookieHeader (cookieHeader: string | null | undefined): string | undefined {
   if (!cookieHeader) return undefined
   const match = cookieHeader.split(/;\s*/).find(c => c.startsWith(COOKIE_NAME + '='))

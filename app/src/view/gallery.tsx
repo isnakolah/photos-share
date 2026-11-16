@@ -2,6 +2,7 @@ import { GalleryItem, LightboxConfig, MetadataConfig, GroupByDateMode } from '..
 import { ASSET_VERSION } from '../version'
 import { jsonForInlineScript } from '../utils/text'
 import { Avatar, Head, Sticker, TopBar } from './layout'
+import { PeoplePicker } from './people'
 import type { Account } from '../account/session'
 
 export type { GalleryItem, LightboxConfig, MetadataConfig, GroupByDateMode }
@@ -205,19 +206,7 @@ export function Gallery (props: GalleryProps) {
               <fieldset class="people-section">
                 <legend>People</legend>
                 <ul class="people-list" id="people-list"><li class="muted">Loading…</li></ul>
-                <div class="add-person" id="add-person" hidden>
-                  <label class="field">
-                    <span>Add someone who has an account</span>
-                    <select id="people-add-user"></select>
-                  </label>
-                  <div class="add-person-row">
-                    <select id="people-add-role" aria-label="What they can do">
-                      <option value="editor">Can add photos</option>
-                      <option value="viewer">View only</option>
-                    </select>
-                    <button class="btn btn-secondary" type="button" id="people-add">Add to album</button>
-                  </div>
-                </div>
+                <PeoplePicker id="add-person" label="Add people who have an account"/>
                 <p class="form-error" id="people-error" hidden></p>
                 <p class="field-note">Someone new? Send them the invite link. They make an account in a minute.</p>
               </fieldset>

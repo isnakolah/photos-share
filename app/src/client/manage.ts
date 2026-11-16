@@ -7,6 +7,7 @@ import { enterSelectMode, exitSelectMode } from './selection.js'
 import { computeLayoutAndRender } from './virtualisation.js'
 import { buildDataSource } from './lightbox.js'
 import type { InitParams } from '../shared/types.js'
+import { avatar, mountPeoplePicker, plural, type Person } from './people.js'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null
 const init: InitParams = JSON.parse(document.getElementById('ipp-init')?.textContent || '{}')
@@ -39,10 +40,6 @@ async function api<T> (method: string, path: string, body?: unknown): Promise<T>
   if (res.status === 401) location.href = '/login?next=' + encodeURIComponent(location.pathname)
   if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.')
   return data as T
-}
-
-function plural (n: number, one: string, many: string) {
-  return n + ' ' + (n === 1 ? one : many)
 }
 
 function showError (id: string, message: string | null) {
@@ -139,19 +136,22 @@ function setupDelete () {
 
 // ----- album settings (owner) -----------------------------------------------------
 
-interface Person { id: string, name: string, email?: string, role?: 'owner' | 'editor' | 'viewer' }
-
-const COLOURS = ['pink', 'sun', 'mint', 'grape', 'sky', 'coral']
-function avatar (name: string) {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
-  const parts = name.trim().split(/\s+/)
-  const span = document.createElement('span')
-  span.className = 'avatar avatar-sm c-' + COLOURS[h % COLOURS.length]
-  span.textContent = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || '?')[0]).toUpperCase()
-  span.setAttribute('aria-hidden', 'true')
-  return span
-}
+const picker = (() => {
+  const root = $('add-person')
+  return root
+    ? mountPeoplePicker(root, async (userIds, role, names) => {
+      try {
+        await api('POST', `/albums/${albumId}/people`, { userIds, role })
+      } catch (e) {
+        showError('people-error', (e as Error).message)
+        throw e
+      }
+      toast(names.length === 1 ? `${names[0]} is in the album` : `${plural(names.length, 'person', 'people')} added to the album`)
+      showError('people-error', null)
+      await loadPeople()
+    })
+    : undefined
+})()
 
 async function loadPeople () {
   const list = $('people-list')
@@ -210,18 +210,7 @@ async function loadPeople () {
       }
       list.append(li)
     }
-    const addWrap = $('add-person')
-    const userSelect = $<HTMLSelectElement>('people-add-user')
-    if (addWrap && userSelect) {
-      userSelect.replaceChildren()
-      for (const o of others) {
-        const opt = document.createElement('option')
-        opt.value = o.id
-        opt.textContent = o.name + (o.email ? ' (' + o.email + ')' : '')
-        userSelect.append(opt)
-      }
-      addWrap.hidden = others.length === 0
-    }
+    picker?.setPeople(others)
   } catch (e) {
     list.replaceChildren()
     showError('people-error', (e as Error).message)
@@ -234,6 +223,7 @@ function setupSettings () {
   $('album-settings-open')?.addEventListener('click', () => {
     showError('people-error', null)
     showError('rename-error', null)
+    picker?.reset()
     dialog.showModal()
     loadPeople()
   })
@@ -249,18 +239,6 @@ function setupSettings () {
       toast('Album renamed')
       showError('rename-error', null)
     } catch (err) { showError('rename-error', (err as Error).message) }
-  })
-
-  $('people-add')?.addEventListener('click', async () => {
-    const userId = $<HTMLSelectElement>('people-add-user')!.value
-    const role = $<HTMLSelectElement>('people-add-role')!.value
-    if (!userId) return
-    try {
-      await api('POST', `/albums/${albumId}/people`, { userId, role })
-      toast('Added to the album')
-      showError('people-error', null)
-      loadPeople()
-    } catch (e) { showError('people-error', (e as Error).message) }
   })
 
   const del = $<HTMLButtonElement>('delete-album')
