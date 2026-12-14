@@ -27,7 +27,7 @@ export function toast (message: string, action?: { label: string, run: () => voi
   toastTimer = window.setTimeout(() => {
     box.classList.add('toast-out')
     window.setTimeout(() => { box.hidden = true }, 250)
-  }, action ? 8000 : 3200)
+  }, action ? 8000 : Math.max(3200, message.length * 70))
 }
 
 export async function api<T> (method: string, path: string, body?: unknown): Promise<T> {

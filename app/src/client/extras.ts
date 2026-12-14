@@ -4,6 +4,7 @@
 
 import { createUploader, uploadsAvailable } from './uploader.js'
 import { state } from './state.js'
+import { toast } from './common.js'
 import './manage.js'
 import './living.js'
 
@@ -114,13 +115,15 @@ function setupUpload () {
   $('add-folder')?.addEventListener('click', () => folderInput?.click())
   $('empty-album')?.addEventListener('click', () => input.click())
 
-  const MEDIA = /\.(heic|heif|dng|cr2|cr3|nef|arw|raf|orf|rw2|mov|mp4|m4v|3gp|mts)$/i
+  const MEDIA = /\.(jpe?g|png|gif|webp|avif|tiff?|heic|heif|dng|cr2|cr3|nef|arw|raf|orf|rw2|mov|mp4|m4v|3gp|mts|avi|mkv|webm)$/i
   const keepMedia = (files: File[]) => files.filter(f => /^(image|video)\//.test(f.type) || MEDIA.test(f.name))
   for (const el of [input, folderInput]) {
     el?.addEventListener('change', () => {
       // Folder picks include everything; keep photos and videos only
-      const files = keepMedia(Array.from(el.files || []))
+      const picked = Array.from(el.files || [])
+      const files = keepMedia(picked)
       el.value = ''
+      if (picked.length && !files.length) toast('Only photos and videos can be added')
       // From "I've got one": these photos answer a friend's question
       const lookup = el === input ? state.answering : ''
       state.answering = ''
@@ -133,6 +136,13 @@ function setupUpload () {
   if (overlay) {
     let depth = 0
     const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+    // The Mac's Photos app offers a promise of a file, which browsers may hand
+    // over as nothing at all. Say what to do instead of ignoring the drop.
+    let ours = false // dragging something that's already on this page
+    document.addEventListener('dragstart', () => { ours = true })
+    document.addEventListener('dragend', () => { ours = false })
+    const unreadable = (e: DragEvent) => !ours && !hasFiles(e) && !!e.dataTransfer && ![...e.dataTransfer.types].some(t => t.startsWith('text/'))
+    const CANT_READ = 'Those can\'t be dragged in from there. Drag them to your desktop first, or press Add photos.'
     document.addEventListener('dragenter', (e) => {
       if (!hasFiles(e)) return
       depth++
@@ -142,13 +152,20 @@ function setupUpload () {
       depth = Math.max(0, depth - 1)
       if (!depth) overlay.hidden = true
     })
-    document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault() })
+    document.addEventListener('dragover', (e) => { if (hasFiles(e) || unreadable(e)) e.preventDefault() })
     document.addEventListener('drop', (e) => {
+      if (unreadable(e)) {
+        e.preventDefault()
+        toast(CANT_READ)
+        return
+      }
       if (!hasFiles(e)) return
       e.preventDefault()
       depth = 0
       overlay.hidden = true
-      const files = keepMedia(Array.from(e.dataTransfer?.files || []))
+      const dropped = Array.from(e.dataTransfer?.files || [])
+      const files = keepMedia(dropped)
+      if (!files.length) toast(dropped.length ? 'Only photos and videos can be added' : CANT_READ)
       if (files.length) uploader.add(files, { mode: 'member', albumId: cfg.albumId })
     })
   }
