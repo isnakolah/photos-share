@@ -9,6 +9,7 @@ declare const tus: any
 const CHUNK_SIZE = 50 * 1024 * 1024
 const PARALLEL = 3
 const PREVIEW_PARALLEL = 2
+const STATUS_BATCH = 100
 
 type ItemState = 'queued' | 'uploading' | 'saving' | 'done' | 'duplicate' | 'error'
 
@@ -288,13 +289,18 @@ export function createUploader (opts: UploaderOptions) {
         const waiting = items.filter(i => i.state === 'saving' && i.uploadId)
         if (!waiting.length) continue
         try {
-          const res = await fetch('/share/upload/status?ids=' + waiting.map(i => i.uploadId).join(','), { cache: 'no-store' })
-          const statuses: Array<{ id: string, status: string, duplicate?: boolean }> = await res.json()
-          for (const s of statuses) {
-            const item = waiting.find(i => i.uploadId === s.id)
-            if (!item) continue
-            if (s.status === 'done') setState(item, s.duplicate ? 'duplicate' : 'done')
-            else if (s.status === 'error') { item.error = 'Couldn\'t save. Tap to retry.'; setState(item, 'error') }
+          // A few at a time: hundreds of ids make a web address servers refuse
+          for (let n = 0; n < waiting.length; n += STATUS_BATCH) {
+            const batch = new Map(waiting.slice(n, n + STATUS_BATCH).map(i => [i.uploadId, i]))
+            const res = await fetch('/share/upload/status?ids=' + [...batch.keys()].join(','), { cache: 'no-store' })
+            if (!res.ok) continue
+            const statuses: Array<{ id: string, status: string, duplicate?: boolean }> = await res.json()
+            for (const s of statuses) {
+              const item = batch.get(s.id)
+              if (!item) continue
+              if (s.status === 'done') setState(item, s.duplicate ? 'duplicate' : 'done')
+              else if (s.status === 'error') { item.error = 'Couldn\'t save. Tap to retry.'; setState(item, 'error') }
+            }
           }
         } catch (e) { /* try again next tick */ }
       }
