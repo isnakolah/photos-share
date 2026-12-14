@@ -7,47 +7,13 @@ import { enterSelectMode, exitSelectMode } from './selection.js'
 import { computeLayoutAndRender } from './virtualisation.js'
 import { buildDataSource } from './lightbox.js'
 import type { InitParams } from '../shared/types.js'
+import { $, api, showError, toast } from './common.js'
 import { avatar, mountPeoplePicker, plural, type Person } from './people.js'
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null
 const init: InitParams = JSON.parse(document.getElementById('ipp-init')?.textContent || '{}')
 const albumId = init.albumId || ''
 
 // ----- helpers -----------------------------------------------------------------
-
-let toastTimer: number | undefined
-export function toast (message: string) {
-  const el = $('toast')
-  if (!el) return
-  el.textContent = message
-  el.hidden = false
-  el.classList.remove('toast-out')
-  clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => {
-    el.classList.add('toast-out')
-    window.setTimeout(() => { el.hidden = true }, 250)
-  }, 3200)
-}
-
-async function api<T> (method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch('/api' + path, {
-    method,
-    headers: { 'X-Requested-With': 'photos-share', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    cache: 'no-store'
-  })
-  const data = await res.json().catch(() => ({}))
-  if (res.status === 401) location.href = '/login?next=' + encodeURIComponent(location.pathname)
-  if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.')
-  return data as T
-}
-
-function showError (id: string, message: string | null) {
-  const el = $(id)
-  if (!el) return
-  el.textContent = message || ''
-  el.hidden = !message
-}
 
 for (const d of document.querySelectorAll('dialog')) {
   d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => (d as HTMLDialogElement).close()))
@@ -92,7 +58,7 @@ function openDelete (ids: string[]) {
 }
 
 /** Take deleted photos out of the grid and the lightbox without a reload. */
-function removeFromPage (ids: string[]) {
+export function removeFromPage (ids: string[]) {
   const gone = new Set(ids)
   state.lightbox?.pswp?.close()
   state.items = state.items.filter(it => !gone.has(it.id))

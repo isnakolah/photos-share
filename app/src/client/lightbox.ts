@@ -13,13 +13,13 @@ import {
   registerBackButton,
   registerCaption,
   registerUploader,
-  registerDeleteButton,
   registerDownloadButton,
   registerFullscreenButton,
   registerMotionButton
 } from './lightbox-ui.js'
 import { registerSidebar } from './sidebar.js'
 import { registerLazyDetail } from './metadata.js'
+import { registerTalk } from './talk.js'
 
 /**
  * Replace the current history entry with the same URL minus any hash.
@@ -217,9 +217,14 @@ export function initLightbox () {
     // instead, so we leave padding alone there.
     paddingFn: () => ({
       ...basePadding,
-      right: state.sidebarOpen && window.innerWidth >= MOBILE_BREAKPOINT
+      right: (state.sidebarOpen || state.talkOpen) && window.innerWidth >= MOBILE_BREAKPOINT
         ? SIDEBAR_WIDTH + basePadding.right
-        : basePadding.right
+        : basePadding.right,
+      // On phones the comments come up from the bottom: the photo moves into
+      // the space above them. Same height as .talk in style.css.
+      ...(state.talkOpen && window.innerWidth < MOBILE_BREAKPOINT
+        ? { top: 60, bottom: Math.min(window.innerHeight * 0.62, 560) }
+        : {})
     }),
     dataSource: buildDataSource(),
     // @ts-expect-error - runtime URL resolved by Express static
@@ -245,7 +250,7 @@ export function initLightbox () {
   registerMotionButton(state.lightbox)
   if (state.metadataConfig.descriptionInCaption) registerCaption(state.lightbox)
   registerUploader(state.lightbox)
-  if (state.items.some(it => it.deleteKind)) registerDeleteButton(state.lightbox)
+  registerTalk(state.lightbox)
   if (state.metadataConfig.sidebarHasContent) registerSidebar(state.lightbox)
   // Lazy album items load their exif / description / filename on open; this
   // refreshes the UI elements above once detail arrives.

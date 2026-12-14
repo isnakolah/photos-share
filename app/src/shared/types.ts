@@ -42,6 +42,13 @@ export interface GalleryItem {
   // What the viewer may do to it: 'trash' (their own photo), 'remove' (album
   // owner taking someone else's photo out of the album), or undefined (nothing)
   deleteKind?: 'trash' | 'remove'
+  // Who added it (album member id), and whether that's the viewer
+  ownerId?: string
+  mine?: boolean
+  // How many comments it has, for the badge on its tile
+  comments?: number
+  // The take-down request this photo is waiting on, if the viewer is part of it
+  waiting?: string
   type: 'IMAGE' | 'VIDEO'
   previewUrl: string
   fullUrl?: string
@@ -103,6 +110,19 @@ export interface MetadataConfig {
   locationWebLink: boolean
 }
 
+/** What the living-album scripts need to know about the album and the viewer. */
+export interface LivingInit {
+  me: string
+  isOwner: boolean
+  albumOwner: { id: string, name: string }
+  members: Array<{ id: string, name: string }>
+  comments: boolean
+  asks: boolean
+  hideWaiting: boolean
+  // People whose comments the owner has paused (owner only)
+  paused: string[]
+}
+
 /**
  * Shape of the JSON init block embedded in `gallery.tsx` and consumed by
  * `client/init.ts`. The server writes it via `jsonForInlineScript`; the
@@ -117,4 +137,5 @@ export interface InitParams {
   metadataConfig?: MetadataConfig
   groupByDate?: GroupByDateMode | false
   metaBase?: string
+  living?: LivingInit
 }

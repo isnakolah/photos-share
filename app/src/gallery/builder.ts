@@ -11,7 +11,7 @@ import { toString } from '../utils/text'
 import { h } from 'preact'
 import { renderPage } from '../view/render'
 import { Gallery, GalleryItem, GalleryProps } from '../view/gallery'
-import type { GroupByDateMode } from '../shared/types'
+import type { GroupByDateMode, LivingInit } from '../shared/types'
 import { downloadFilename } from './filename'
 import { requiresOriginal } from './sizing'
 import { displayDimensions, metadataGroupActive, pickExif } from './exif'
@@ -21,6 +21,15 @@ import { maxUploadBytes, uploadsEnabled } from '../upload/server'
 import { momentoConfigured } from '../momento/client'
 import { albumOwner, albumPeople } from '../account/access'
 import type { AlbumInfo, AlbumRole } from '../account/access'
+import type { Account } from '../account/session'
+import type { LivingProps } from '../view/living'
+import { feed, headlines, noteVisit } from '../living/activity'
+import { albumRules } from '../living/album'
+import { commentCounts, pausedIn } from '../living/comments'
+import { photosOf, refreshFaces } from '../living/faces'
+import { openLookups } from '../living/lookups'
+import { asksNeeding, waitingForViewer } from '../living/takedowns'
+import { hiddenForMeCount, hiddenFrom } from '../living/visibility'
 
 /**
  * Render a gallery page for a given SharedLink.
@@ -83,7 +92,16 @@ export async function gallery (res: Response, share: SharedLink, openItem?: numb
   const requestedBy = typeof res.req.query?.by === 'string' ? res.req.query.by : ''
   const activeUploader = requestedBy && uploaderCounts.has(requestedBy) ? requestedBy : ''
   // Never mutate share.assets in place here: it's the cached shared object.
-  const assets = activeUploader ? share.assets.filter(a => uploadedBy(a) === activeUploader) : share.assets
+  let assets = activeUploader ? share.assets.filter(a => uploadedBy(a) === activeUploader) : share.assets
+  // ?you=1: only the photos this person is in ("Photos of you")
+  const onlyYou = !!(account && album && res.req.query?.you === '1')
+  if (onlyYou) {
+    const found = photosOf(account!.userId, album!)
+    assets = assets.filter(a => found.has(a.id))
+  }
+  const living = account && album ? livingFor(account, album, role, share) : undefined
+  const counts = living ? commentCounts(album!.id) : undefined
+  const waiting = living ? waitingForViewer(album!.id, account!.userId) : undefined
 
   const items: GalleryItem[] = await Promise.all(assets.map(async (asset): Promise<GalleryItem> => {
     let videoData: string | undefined
@@ -132,6 +150,10 @@ export async function gallery (res: Response, share: SharedLink, openItem?: numb
       deleteKind: account && asset.ownerId === account.userId
         ? 'trash'
         : account?.isAdmin || role === 'owner' ? 'remove' : undefined,
+      ownerId: living ? (asset.ownerId || living.init.albumOwner.id) : undefined,
+      mine: (account && asset.ownerId === account.userId) || undefined,
+      comments: counts?.get(asset.id),
+      waiting: waiting?.get(asset.id),
       type: asset.type,
       previewUrl,
       fullUrl,
@@ -230,13 +252,43 @@ export async function gallery (res: Response, share: SharedLink, openItem?: numb
     momento: account?.isAdmin && momentoConfigured() && album
       ? { hasDraft: !!momentoDraftFor(album.id) }
       : undefined,
-    isOwner: role === 'owner'
+    isOwner: role === 'owner',
+    living: living?.props,
+    livingInit: living?.init,
+    onlyYou
   }
 
   // Pages are per-person now (who's viewing, what they may do): never share
   // them through a cache, and always revalidate.
   res.header('Cache-Control', 'private, no-cache')
   res.send(renderPage(h(Gallery, props)))
+}
+
+/** Comments, requests and news for the album page. Also counts as a visit. */
+function livingFor (account: Account, album: AlbumInfo, role: AlbumRole | undefined, share: SharedLink): { props: LivingProps, init: LivingInit } | undefined {
+  const owner = albumOwner(album)
+  if (!owner) return undefined
+  const me = account.userId
+  const rules = albumRules(album.id)
+  const members = albumPeople(album)
+  const paused = role === 'owner' ? pausedIn(album.id) : []
+  const since = noteVisit(me, album.id, album.albumName)
+  const view = { album, owners: new Map(share.assets.map(a => [a.id, a.ownerId || ''])), hidden: hiddenFrom(account, album.id) }
+  refreshFaces(account)
+  return {
+    props: {
+      me,
+      isOwner: role === 'owner',
+      rules,
+      members,
+      paused,
+      since: since ? headlines(feed(account, view, since)) : [],
+      needs: asksNeeding(me).filter(a => a.albumId === album.id),
+      lookups: openLookups(album.id, me),
+      hiddenForMe: hiddenForMeCount(me, album.id)
+    },
+    init: { me, isOwner: role === 'owner', albumOwner: owner, members, comments: rules.comments, asks: rules.asks, hideWaiting: rules.hideWaiting, paused }
+  }
 }
 
 /**

@@ -2,12 +2,16 @@ import type { ComponentChildren } from 'preact'
 import { ThemeScript } from './theme'
 import { ASSET_VERSION } from '../version'
 import type { Account } from '../account/session'
+import { asksNeeding } from '../living/takedowns'
 
 /*
   Shared page chrome for photos-share: <head>, top bar, avatars, stickers.
   Visual language ("party album"): chunky ink-outlined pill buttons with an
   offset shadow, tilted sticker labels, Bricolage Grotesque for display type.
 */
+
+// Lets the server say "Today" and "6:31 pm" in the viewer's own time
+const TZ_SCRIPT = 'try{document.cookie="tz="+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)+";path=/;max-age=31536000;samesite=lax"}catch(e){}'
 
 export function Head (props: { title: string, description?: string, extraCss?: string[] }) {
   return (
@@ -26,6 +30,10 @@ export function Head (props: { title: string, description?: string, extraCss?: s
       </>}
       <meta property="og:site_name" content="Photos"/>
       <link rel="icon" href="/share/static/favicon.ico" type="image/x-icon"/>
+      <link rel="manifest" href="/manifest.webmanifest"/>
+      <link rel="apple-touch-icon" href="/share/static/images/icon-180.png"/>
+      <meta name="apple-mobile-web-app-title" content="Photos"/>
+      <script dangerouslySetInnerHTML={{ __html: TZ_SCRIPT }}/>
       <link rel="preload" href="/share/static/fonts/bricolage-grotesque-latin-var.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
       <link type="text/css" rel="stylesheet" href={`/share/static/${ASSET_VERSION}/style.css`}/>
       {props.extraCss?.map(href => <link type="text/css" rel="stylesheet" href={href}/>)}
@@ -69,20 +77,34 @@ export function Wordmark () {
   )
 }
 
+/** Photo requests waiting for this person. Best effort: never break a page over a badge. */
+function needsCount (account?: Account): number {
+  if (!account) return 0
+  try { return asksNeeding(account.userId).length } catch { return 0 }
+}
+
 export function TopBar (props: { account?: Account }) {
+  const needs = needsCount(props.account)
   return (
     <header class="topbar">
       <div class="topbar-inner">
         <Wordmark/>
         {props.account && (
           <details class="account-menu">
-            <summary aria-label={'Account menu for ' + props.account.name}>
+            <summary aria-label={'Account menu for ' + props.account.name + (needs ? `, ${needs} photo ${needs === 1 ? 'request needs' : 'requests need'} you` : '')}>
               <Avatar name={props.account.name} size="sm" title=""/>
+              {needs > 0 && <span class="account-dot" aria-hidden="true">{needs}</span>}
               <span class="account-name">{props.account.name}</span>
             </summary>
             <div class="account-popover">
               <p class="account-email">{props.account.email}</p>
-              <a class="btn btn-ghost btn-block account-link" href="/account/password">Change password</a>
+              <nav class="account-links" aria-label="Your pages">
+                <a href="/whats-new">What's new</a>
+                <a href="/asks">Photo requests{needs > 0 && <span class="account-count">{needs}</span>}</a>
+                <a href="/you">Photos of you</a>
+                <a href="/notifications">Notifications</a>
+                <a href="/account/password">Change password</a>
+              </nav>
               <form method="post" action="/logout"><button class="btn btn-ghost btn-block" type="submit">Sign out</button></form>
             </div>
           </details>

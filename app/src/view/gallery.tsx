@@ -1,8 +1,9 @@
-import { GalleryItem, LightboxConfig, MetadataConfig, GroupByDateMode } from '../shared/types'
+import { GalleryItem, LightboxConfig, LivingInit, MetadataConfig, GroupByDateMode } from '../shared/types'
 import { ASSET_VERSION } from '../version'
 import { jsonForInlineScript } from '../utils/text'
 import { Avatar, Head, Sticker, TopBar } from './layout'
 import { PeoplePicker } from './people'
+import { LivingDialogs, LivingProps, LookupCard, SinceCard } from './living'
 import type { Account } from '../account/session'
 
 export type { GalleryItem, LightboxConfig, MetadataConfig, GroupByDateMode }
@@ -50,6 +51,11 @@ export interface GalleryProps {
   isOwner?: boolean
   // Admins: open this album as a Momento album design
   momento?: { hasDraft: boolean }
+  // Comments, requests and news (signed-in members)
+  living?: LivingProps
+  livingInit?: LivingInit
+  // Showing only photos the viewer is in
+  onlyYou?: boolean
 }
 
 const Icon = {
@@ -62,6 +68,8 @@ const Icon = {
   trash: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z"/></svg>,
   settings: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>,
   book: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19,2L14,6.5V17.5L19,13V2M6.5,5C4.55,5 2.45,5.4 1,6.5V21.16C1,21.41 1.25,21.66 1.5,21.66C1.6,21.66 1.65,21.59 1.75,21.59C3.1,20.94 5.05,20.5 6.5,20.5C8.45,20.5 10.55,20.9 12,22C13.35,21.15 15.8,20.5 17.5,20.5C19.15,20.5 20.85,20.81 22.25,21.56C22.35,21.61 22.4,21.59 22.5,21.59C22.75,21.59 23,21.34 23,21.09V6.5C22.4,6.05 21.75,5.75 21,5.5V19C19.9,18.65 18.7,18.5 17.5,18.5C15.8,18.5 13.35,19.15 12,20V6.5C10.55,5.4 8.45,5 6.5,5Z"/></svg>,
+  look: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>,
+  more: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg>,
   close: <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>
 }
 
@@ -73,13 +81,17 @@ export function Gallery (props: GalleryProps) {
     metadataConfig: props.metadataConfig,
     groupByDate: props.groupByDate,
     metaBase: props.metaBase,
-    albumId: props.albumId
+    albumId: props.albumId,
+    living: props.livingInit
   })
   const total = props.totalCount ?? props.items.length
   const members = props.members || []
   const others = members.length - 1
   const base = props.pagePath || props.path
   const albumTitle = props.title || 'Album'
+  const living = props.living
+  // Anyone in the album can select: to download, delete, hide or ask
+  const canSelect = props.showDownloadZip || props.canDeleteAny || !!living
 
   return (
     <html lang="en">
@@ -113,10 +125,13 @@ export function Gallery (props: GalleryProps) {
               <button id="add-photos" class="btn btn-primary btn-lg" type="button">{Icon.camera}<span>Add photos</span></button>
               <button id="add-folder" class="btn btn-ghost folder-btn" type="button">{Icon.folder}<span>Add a folder</span></button>
             </>}
+            {living && others > 0 && (
+              <button id="lookfor-open" class="btn btn-ghost" type="button">{Icon.look}<span>Ask for a photo</span></button>
+            )}
             {props.invite && (
               <button id="share-open" class="btn btn-secondary" type="button">{Icon.invite}<span>Invite friends</span></button>
             )}
-            {(props.showDownloadZip || props.canDeleteAny) && total > 0 && (
+            {canSelect && total > 0 && (
               <button id="select-start" class="btn btn-ghost" type="button">{Icon.select}<span>Select</span></button>
             )}
             {props.showDownloadZip && total > 0 && (
@@ -135,7 +150,16 @@ export function Gallery (props: GalleryProps) {
             )}
           </div>
 
-          {props.uploaders && props.uploaders.length > 1 && (
+          {living && !props.activeUploader && !props.onlyYou && <>
+            <SinceCard lines={living.since} needs={living.needs} me={living.me} albumId={props.albumId || ''}/>
+            {living.lookups.map(l => <LookupCard lookup={l} me={living.me}/>)}
+          </>}
+
+          {props.onlyYou && (
+            <p class="filter-note"><Sticker tone="mint" tilt="left">Photos of you</Sticker><a href={base}>Show the whole album</a></p>
+          )}
+
+          {!props.onlyYou && props.uploaders && props.uploaders.length > 1 && (
             <nav id="uploader-filter" aria-label="Show photos added by">
               <a href={base} class={props.activeUploader ? '' : 'active'} aria-current={props.activeUploader ? undefined : 'page'}>Everyone</a>
               {props.uploaders.map(u => (
@@ -162,7 +186,14 @@ export function Gallery (props: GalleryProps) {
         {/* Filled by the client virtualiser with just the tiles in view */}
         <div id="gallery"></div>
 
-        {(props.showDownloadZip || props.canDeleteAny) && (
+        {living && living.hiddenForMe > 0 && (
+          <p class="container hidden-note">
+            <span>{living.hiddenForMe} {living.hiddenForMe === 1 ? 'photo is' : 'photos are'} hidden just for you.</span>
+            <button id="unhide-all" class="btn btn-ghost btn-sm" type="button">Show {living.hiddenForMe === 1 ? 'it' : 'them'} again</button>
+          </p>
+        )}
+
+        {canSelect && (
           <div id="select-toolbar" hidden>
             <button id="select-cancel" class="toolbar-btn" type="button" aria-label="Stop selecting">{Icon.close}</button>
             <span id="select-count">0 selected</span>
@@ -173,6 +204,10 @@ export function Gallery (props: GalleryProps) {
             {props.canDeleteAny && (
               <button id="select-delete" class="toolbar-btn toolbar-btn-danger" type="button" aria-label="Delete selected" title="Delete" disabled>{Icon.trash}</button>
             )}
+            {living && <>
+              <button id="select-more" class="toolbar-btn" type="button" aria-label="More options" title="More options" aria-haspopup="dialog" disabled>{Icon.more}</button>
+              <button id="select-answer" class="btn btn-primary btn-sm" type="button" hidden disabled>This is it</button>
+            </>}
           </div>
         )}
 
@@ -210,6 +245,11 @@ export function Gallery (props: GalleryProps) {
                 <p class="form-error" id="people-error" hidden></p>
                 <p class="field-note">Someone new? Send them the invite link. They make an account in a minute.</p>
               </fieldset>
+              <fieldset class="people-section">
+                <legend>Photo requests and rules</legend>
+                <p class="field-note">Comments, requests to take photos down, and what happens while they wait.</p>
+                <a class="btn btn-ghost" href={'/albums/' + props.albumId + '/requests'}>Open requests and rules</a>
+              </fieldset>
               <fieldset class="danger-zone">
                 <legend>Delete this album</legend>
                 <p>The album and its invite link go away for everyone. Photos stay in each person's own account.</p>
@@ -240,6 +280,8 @@ export function Gallery (props: GalleryProps) {
             </form>
           </dialog>
         )}
+
+        {living && <LivingDialogs living={living} canUpload={!!props.upload} albumTitle={albumTitle}/>}
 
         <div id="toast" role="status" aria-live="polite" hidden></div>
 

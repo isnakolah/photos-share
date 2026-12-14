@@ -1,6 +1,6 @@
 import express from 'express'
 import QRCode from 'qrcode'
-import { apiUrl, getShareByKey, invalidateAllShares, invalidateShare, isKey, utcBucketKey } from '../immich'
+import { apiUrl, getShareByKey, invalidateAllShares, invalidateShare, isKey } from '../immich'
 import { renderPage } from '../view/render'
 import { AuthPage, InviteInfo, MessagePage } from '../view/auth'
 import { AlbumCard, Home } from '../view/home'
@@ -9,7 +9,13 @@ import { log } from '../utils/log'
 import { asyncHandler } from '../http'
 import { albumLinks, forgetAlbumLink, markDeleted, rememberAlbumLink, rememberMomentoDraft } from '../attribution/db'
 import { listMomentoProjects, momentoConfigured, MomentoError, openMomentoDraft } from '../momento/client'
-import { immichCall, ImmichAuth } from '../upload/immichAdmin'
+import { immichCall } from '../upload/immichAdmin'
+import { albumOwners, forgetAlbumOwners } from '../living/album'
+import { recordJoin } from '../living/activity'
+import { forgetAlbum } from '../living/lookups'
+import { livingApi, livingPages } from '../living/routes'
+import { photosGone } from '../living/takedowns'
+import { isWaitingHidden } from '../living/visibility'
 import { clientIp } from '../upload/validate'
 import { KeyType, SharedLink } from '../types'
 import { AlbumInfo, albumForUser, albumOwner, albumPeople, forgetAlbumAccess, GateViews, roleIn } from './access'
@@ -114,18 +120,6 @@ export const gateViews: GateViews = {
                    body="Something went wrong on our side. Try opening the link again in a minute."
                    action={{ href: '/', label: 'Go to your albums' }}/>))
   }
-}
-
-/** Map every asset in an album to the Immich user who owns it (via the timeline). */
-async function ownersOf (albumId: string, auth: ImmichAuth): Promise<Map<string, string>> {
-  const owners = new Map<string, string>()
-  const buckets = await immichCall<Array<{ timeBucket: string }>>('GET', '/timeline/buckets?albumId=' + albumId, undefined, auth)
-  for (const b of buckets) {
-    const bucket = await immichCall<{ id: string[], ownerId?: string[] }>('GET',
-      '/timeline/bucket?albumId=' + albumId + '&timeBucket=' + encodeURIComponent(utcBucketKey(b.timeBucket)), undefined, auth)
-    bucket.id.forEach((id, i) => owners.set(id, bucket.ownerId?.[i] || ''))
-  }
-  return owners
 }
 
 export function notFoundPage (res: express.Response): void {
@@ -371,7 +365,7 @@ export function accountRouter (): express.Router {
         name: a.albumName,
         count: a.assetCount,
         ownerName,
-        cover: a.albumThumbnailAssetId ? '/thumb/' + a.albumThumbnailAssetId : null,
+        cover: a.albumThumbnailAssetId && !isWaitingHidden(account, a.albumThumbnailAssetId) ? '/thumb/' + a.albumThumbnailAssetId : null,
         url: link ? linkPath({ key: link.shareKey, slug: link.slug }) : null,
         memberNames: albumPeople(a).map(u => u.name)
       }
@@ -382,13 +376,14 @@ export function accountRouter (): express.Router {
     ))
   }))
 
-  // Album covers, fetched with the viewer's own token (private to them)
+  // Single photos for covers, the feed and requests, fetched with the viewer's
+  // own token (private to them). Photos waiting on a request stay hidden here too.
   router.get('/thumb/:id', asyncHandler(async (req, res) => {
-    if (!req.account || !/^[0-9a-f-]{36}$/.test(req.params.id)) {
+    if (!req.account || !/^[0-9a-f-]{36}$/.test(req.params.id) || isWaitingHidden(req.account, req.params.id)) {
       res.status(404).end()
       return
     }
-    const r = await fetch(apiUrl() + '/assets/' + req.params.id + '/thumbnail?size=thumbnail', {
+    const r = await fetch(apiUrl() + '/assets/' + req.params.id + '/thumbnail?size=' + (req.query.size === 'preview' ? 'preview' : 'thumbnail'), {
       headers: { Authorization: 'Bearer ' + req.account.token }
     })
     if (!r.ok) {
@@ -517,7 +512,8 @@ export function accountRouter (): express.Router {
     }
     const auth = { bearer: account.token }
     try {
-      const owners = await ownersOf(albumId, auth)
+      forgetAlbumOwners(albumId)
+      const owners = await albumOwners(account, albumId)
       const trash: string[] = []
       const remove: string[] = []
       const refused: string[] = []
@@ -532,6 +528,8 @@ export function accountRouter (): express.Router {
       if (remove.length) await immichCall('DELETE', '/albums/' + albumId + '/assets', { ids: remove }, auth)
       markDeleted([...trash, ...remove])
       invalidateAllShares()
+      photosGone(albumId, trash, true, account)
+      photosGone(albumId, remove, false, account)
       log(`${account.email} deleted from album ${albumId}: ${trash.length} trashed, ${remove.length} removed, ${refused.length} refused`)
       res.json({ trashed: trash, removed: remove, refused })
     } catch (e) { failed(res, e) }
@@ -573,14 +571,17 @@ export function accountRouter (): express.Router {
     try {
       let trashed = 0
       if (req.body?.trashMine === true) {
-        const mine = [...(await ownersOf(albumId, auth)).entries()].filter(([, owner]) => owner === account.userId).map(([id]) => id)
+        forgetAlbumOwners(albumId)
+        const mine = [...(await albumOwners(account, albumId)).entries()].filter(([, owner]) => owner === account.userId).map(([id]) => id)
         for (let i = 0; i < mine.length; i += 500) {
           await immichCall('DELETE', '/assets', { ids: mine.slice(i, i + 500), force: false }, auth)
         }
+        photosGone(albumId, mine, true, account)
         trashed = mine.length
       }
       await immichCall('DELETE', '/albums/' + albumId, undefined, auth)
       forgetAlbumLink(albumId)
+      forgetAlbum(albumId)
       forgetAlbumAccess(account.userId, albumId)
       invalidateAllShares()
       log(`${account.email} deleted album ${albumId} (${trashed} own photos to trash)`)
@@ -640,6 +641,8 @@ export function accountRouter (): express.Router {
       }, { bearer: account.token })
       for (const id of userIds) forgetAlbumAccess(id, req.params.id)
       forgetAlbumAccess(account.userId, req.params.id)
+      const added = (await albumForUser(account, req.params.id))?.albumUsers.filter(u => userIds.includes(u.user.id)) || []
+      for (const u of added) recordJoin(req.params.id, u.user.id, u.user.name)
       log(`${account.email} added ${userIds.join(', ')} to album ${req.params.id} as ${role}`)
       res.json({ added: userIds.length })
     } catch (e) { failed(res, e) }
@@ -742,6 +745,8 @@ export function accountRouter (): express.Router {
     }
   }))
 
+  api.use(livingApi())
   router.use('/api', api)
+  router.use(livingPages(notFoundPage))
   return router
 }

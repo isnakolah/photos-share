@@ -207,3 +207,35 @@ html.pswp-no-arrows .pswp__button--arrow {
 .pswp__uploader[hidden] {
   display: none;
 }
+
+/* photos-share: comments panel docked beside the photo on wide screens */
+@media (min-width: 641px) {
+  html.talk-open .pswp__top-bar { right: 360px; width: auto; }
+  html.talk-open .pswp__button--arrow--next { right: 360px; }
+  html.talk-open .pswp__video-wrap { box-sizing: border-box; padding-right: 360px; }
+  html.talk-open .pswp__uploader { left: calc((100% - 360px) / 2); }
+}
+
+.pswp__button--talk-button { position: relative; overflow: visible; }
+.talk-count {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #FF3E8A;
+  color: #fff;
+  font: 800 11px/18px 'Bricolage Grotesque', system-ui, sans-serif;
+  text-align: center;
+}
+
+.talk-count[hidden] { display: none; }
+
+/* Phones: Download lives in the photo's menu, so the bar has room for the name */
+@media (max-width: 640px) {
+  .pswp__top-bar .pswp__button--download-button { display: none; }
+  .pswp__uploader { top: 60px; }
+}

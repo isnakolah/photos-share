@@ -70,6 +70,8 @@ async function memberUploadMeta (req: { headers: Headers }, upload: Upload): Pro
     filename,
     filetype,
     lastModified: String(meta.lastModified || ''),
+    // Added from "I've got one": which friend's question this answers
+    lookup: /^\d{1,9}$/.test(String(meta.lookup || '')) ? String(meta.lookup) : '',
     ip: clientIp(req.headers),
     userAgent: (req.headers.get('user-agent') || '').slice(0, 300)
   }

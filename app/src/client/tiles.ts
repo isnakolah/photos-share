@@ -9,6 +9,7 @@ import { state, LONG_PRESS_MS } from './state.js'
 import { CHECK_SVG, ICON_MOTION_BADGE } from './icons.js'
 import { enterSelectMode, toggleSelection } from './selection.js'
 import { openLightbox } from './lightbox.js'
+import { setTileBadge } from './tile-badge.js'
 
 function onThumbError (this: HTMLImageElement) {
   this.closest('a')?.classList.add('thumb-error')
@@ -92,6 +93,14 @@ export function createTile (index: number): HTMLAnchorElement {
     motion.className = 'motion-icon'
     motion.innerHTML = ICON_MOTION_BADGE
     a.appendChild(motion)
+  }
+
+  setTileBadge(a, item)
+  if (item.waiting) {
+    const waiting = document.createElement('span')
+    waiting.className = 'tile-waiting'
+    waiting.textContent = 'Request'
+    a.appendChild(waiting)
   }
 
   // Selection checkmark (rendered only when select mode is even possible -

@@ -6,6 +6,8 @@ import { log } from '../utils/log'
 import { isProcessed, markDone, markError, recordPending } from '../attribution/db'
 import { addToAlbum, uploadAsset } from './immichAdmin'
 import { fileDate } from './validate'
+import { forgetAlbumOwners } from '../living/album'
+import { answerFromUpload } from '../living/lookups'
 
 /*
   Hands finished tus uploads to Immich in the background.
@@ -27,6 +29,8 @@ export interface UploadMeta {
   filename: string
   filetype: string
   lastModified: string
+  // Question this photo answers (living/lookups.ts), or ''
+  lookup?: string
   ip: string
   userAgent: string
 }
@@ -111,6 +115,8 @@ export async function processJob (job: Job): Promise<void> {
   const duplicate = result.status === 'duplicate'
   markDone(job.uploadId, result.id, duplicate)
   invalidateAllShares()
+  forgetAlbumOwners(meta.albumId)
+  if (meta.lookup) answerFromUpload(account, Number(meta.lookup), meta.albumId, result.id)
   log(`Upload ${meta.filename} from ${meta.uploader} -> asset ${result.id}${duplicate ? ' (duplicate)' : ''}`)
   removeFiles(job.filePath)
 }

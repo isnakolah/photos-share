@@ -3,7 +3,9 @@
 // the server rendered the #ipp-upload block (the viewer can add to the album).
 
 import { createUploader, uploadsAvailable } from './uploader.js'
+import { state } from './state.js'
 import './manage.js'
+import './living.js'
 
 interface UploadConfig {
   albumId: string
@@ -108,7 +110,7 @@ function setupUpload () {
   const uploader = createUploader({ maxBytes: cfg.maxBytes, albumName, lane: cfg.lane })
   uploader.onAddMore(() => input.click())
 
-  $('add-photos')?.addEventListener('click', () => input.click())
+  $('add-photos')?.addEventListener('click', () => { state.answering = ''; input.click() })
   $('add-folder')?.addEventListener('click', () => folderInput?.click())
   $('empty-album')?.addEventListener('click', () => input.click())
 
@@ -119,7 +121,10 @@ function setupUpload () {
       // Folder picks include everything; keep photos and videos only
       const files = keepMedia(Array.from(el.files || []))
       el.value = ''
-      if (files.length) uploader.add(files, { mode: 'member', albumId: cfg.albumId })
+      // From "I've got one": these photos answer a friend's question
+      const lookup = el === input ? state.answering : ''
+      state.answering = ''
+      if (files.length) uploader.add(files, { mode: 'member', albumId: cfg.albumId, ...(lookup ? { lookup } : {}) })
     })
   }
 

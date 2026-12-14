@@ -1,0 +1,16 @@
+{
+  "name": "Photos",
+  "short_name": "Photos",
+  "description": "Albums shared with your people",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FBFAFF",
+  "theme_color": "#FBFAFF",
+  "icons": [
+    { "src": "/share/static/images/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/share/static/images/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/share/static/images/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

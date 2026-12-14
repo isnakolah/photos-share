@@ -5,6 +5,7 @@ import { log } from '../utils/log'
 import { rememberAlbumLink } from '../attribution/db'
 import { immichCall } from '../upload/immichAdmin'
 import { TtlLruCache } from '../utils/ttlLruCache'
+import { recordJoin } from '../living/activity'
 import { Account, getSession, sidFromCookieHeader } from './session'
 
 /*
@@ -142,6 +143,7 @@ export function albumGate (views: GateViews) {
         // Opening an invite while signed in: join the album
         try {
           await joinAlbum(link.album.id, account.userId, link.allowUpload ? 'editor' : 'viewer')
+          recordJoin(link.album.id, account.userId, account.name)
           log('Added ' + account.email + ' to album ' + (link.album.albumName || link.album.id))
         } catch (e) {
           log.error('Could not add ' + account.email + ' to album ' + link.album.id + ': ' + e)

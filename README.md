@@ -6,6 +6,9 @@ What it adds on top of upstream:
 
 - **Accounts and invites**: a share link is an invite, not a key. Opening it signed out shows "Daniel invited you to <album>", where people create an account (a real Immich user) or sign in. Then they're added to the album. Every album page, photo, video and download needs a signed-in member.
 - **Adding photos**: members who can edit upload files or whole folders. Uploads use tus with 50 MB chunks (past Cloudflare Tunnel's 100 MB limit, resumable) and go into Immich under the uploader's own account, so ownership records who added what.
+- **Living album**: comments and stickers beside each photo, "Since you last looked", asking friends for a photo, hiding a photo just for yourself, and optional phone notifications (quiet from 10 pm to 7 am).
+- **Photo requests**: anyone in an album can privately ask for a photo to come down (the photo's three-dots menu). Whoever added it decides; the album owner steps in after 3 days or if the two disagree. Until then the photo can be hidden from everyone else. Rules per album: `/albums/<id>/requests`.
+- **Photos of you**: off until someone turns it on, and only looks in photos whose owner allows it.
 - **Home page**: "Your albums" and "Shared with you"; the host can create albums and manage invite settings (who can add, download, short link, QR).
 - **No crawlers**: search and AI bots get 403, every response is noindex, and link previews show the album title but never a photo.
 - **Upload log and admin page** (LAN only): who added what, and removing someone's uploads from your albums.

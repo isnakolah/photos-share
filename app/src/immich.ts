@@ -26,6 +26,7 @@ import { Password } from './view/password'
 import { respondToInvalidRequest } from './invalidRequestHandler'
 import { encrypt } from './encrypt'
 import { TtlLruCache } from './utils/ttlLruCache'
+import { visibleShare } from './living/visibility'
 
 /*
   In-process cache for share-link lookups. Each direct-asset request (e.g.
@@ -183,7 +184,7 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
     respondToInvalidRequest(res, 404, 'Unknown error with key ' + req.key)
     return
   }
-  const link = sharedLinkRes.link
+  const link = visibleShare(sharedLinkRes.link, req.req.account)
 
   // If this was a password-protected slug link, we need to also store session information for the ID-based key
   if (req.password && req.req.session && !req.req.session[link.key]) {

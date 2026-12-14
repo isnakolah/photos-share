@@ -26,6 +26,8 @@ function init () {
   if (params.metadataConfig) state.metadataConfig = params.metadataConfig
   state.groupByDate = params.groupByDate || false
   state.metaBase = params.metaBase || ''
+  state.albumId = params.albumId || ''
+  state.living = params.living || null
   state.container = document.getElementById('gallery')
   if (!state.container) return
 

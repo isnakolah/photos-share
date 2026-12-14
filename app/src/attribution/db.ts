@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { DatabaseSync } from 'node:sqlite'
+import { LIVING_SCHEMA } from '../living/schema'
 
 /*
   Upload log: who added which asset, through which share link.
@@ -119,6 +120,7 @@ export function openDb (file = process.env.UPLOAD_DB_PATH || '/data/uploads.db')
       expires_at TEXT NOT NULL
     );
   `)
+  db.exec(LIVING_SCHEMA)
   return db
 }
 

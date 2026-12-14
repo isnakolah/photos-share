@@ -15,6 +15,7 @@ import {
 } from './immich'
 import { buildAssetMetadata } from './gallery/metadata'
 import crypto from 'crypto'
+import path from 'path'
 import { assetBuffer } from './stream/asset'
 import { downloadAssets } from './stream/download'
 import dayjs from 'dayjs'
@@ -34,6 +35,8 @@ import { openDb } from './attribution/db'
 import { accountRouter, gateViews, notFoundPage } from './account/routes'
 import { albumGate, loadAccount } from './account/access'
 import { blockBots } from './account/bots'
+import { startClock } from './living/clock'
+import { visibleShare } from './living/visibility'
 
 // Extend the Request type with a `password` property
 declare module 'express-serve-static-core' {
@@ -81,6 +84,13 @@ app.use('/share/static/' + ASSET_VERSION, express.static('public', {
 }))
 // Serve static assets from the 'public' folder as /share/static
 app.use('/share/static', express.static('public', { setHeaders: addResponseHeaders }))
+// The notification worker must sit at the root to cover every page, and has to
+// be re-checked each time so fixes reach people
+app.get(['/sw.js', '/manifest.webmanifest'], (req, res) => {
+  res.set('Cache-Control', 'no-cache')
+  res.type(req.path === '/sw.js' ? 'text/javascript' : 'application/manifest+json')
+  res.sendFile(path.resolve('public' + req.path))
+})
 // Serve the same assets on /, to allow for /robots.txt and /favicon.ico
 app.use(express.static('public', { setHeaders: addResponseHeaders }))
 // Remove the X-Powered-By ExpressJS header
@@ -136,7 +146,9 @@ async function resolveShare (req: Request, keyType: KeyType): Promise<ShareResol
   if (share.passwordRequired) {
     return { ok: false, status: 401, reason: 'Password required', passwordRequired: true }
   }
-  return { ok: true, link: share.link }
+  // Photos this person hid, or that are waiting on a take-down request, aren't
+  // there for them: not as an image, a download or metadata
+  return { ok: true, link: visibleShare(share.link, req.account) }
 }
 
 async function resolveSharedAsset (req: Request, keyType: KeyType, allowMotion = false): Promise<SharedAssetResolution> {
@@ -385,3 +397,4 @@ const server = app.listen(port, () => {
   enforceMinimumImmichVersion().catch(e => console.error('Immich version check failed:', e))
 })
 startAdminServer()
+startClock()

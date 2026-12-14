@@ -14,13 +14,14 @@ type ItemState = 'queued' | 'uploading' | 'saving' | 'done' | 'duplicate' | 'err
 
 interface Item {
   file: File
+  // Read once: file.size can go back to the disk on every access (Firefox, Zen)
+  size: number
   tile: HTMLElement
   state: ItemState
   loaded: number
   metadata: Record<string, string>
   uploadId?: string
   error?: string
-  preview?: string
 }
 
 export interface UploaderOptions {
@@ -128,9 +129,10 @@ export function createUploader (opts: UploaderOptions) {
       tile.append(ph, el('span', 'up-tile-bar'), el('span', 'up-tile-badge'))
       tile.title = file.webkitRelativePath || file.name
       grid.append(tile)
-      const item: Item = { file, tile, state: 'queued', loaded: 0, metadata }
+      const item: Item = { file, size: file.size, tile, state: 'queued', loaded: 0, metadata }
       items.push(item)
-      if (file.size > opts.maxBytes) {
+      watchForPreview(item)
+      if (item.size > opts.maxBytes) {
         item.error = 'Too large'
         setState(item, 'error')
       } else {
@@ -148,13 +150,12 @@ export function createUploader (opts: UploaderOptions) {
     panel.classList.remove('is-done', 'is-min')
     requestWakeLock()
     pump()
-    makePreviews()
   }
 
   function setState (item: Item, state: ItemState) {
     item.state = state
     item.tile.dataset.state = state
-    const frac = item.file.size ? item.loaded / item.file.size : 0
+    const frac = item.size ? item.loaded / item.size : 0
     item.tile.style.setProperty('--p', String(state === 'uploading' ? frac : (state === 'queued' || state === 'error') ? 0 : 1))
     item.tile.setAttribute('aria-label', `${item.file.name}: ${({
       queued: 'waiting',
@@ -167,35 +168,65 @@ export function createUploader (opts: UploaderOptions) {
     render()
   }
 
-  // Small previews, made off the main file so hundreds of photos stay light
+  // Small previews, only for tiles on screen, so picking hundreds of photos
+  // stays light. Firefox runs createImageBitmap's decode on the page's thread
+  // (even from a worker), which freezes it; its <img> decodes in the
+  // background at display size, so there the tile shows the file directly.
+  const DIRECT_IMG = CSS.supports('-moz-appearance', 'none')
+  const waiting = new Set<Item>()
+  const byTile = new WeakMap<Element, Item>()
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const item = byTile.get(entry.target)
+      if (!item) continue
+      if (entry.isIntersecting) waiting.add(item)
+      else waiting.delete(item)
+    }
+    makePreviews()
+  }, { root: grid, rootMargin: '120px' })
+
+  function watchForPreview (item: Item) {
+    if (!item.file.type.startsWith('image/') || RAW.test(item.file.name)) return
+    byTile.set(item.tile, item)
+    seen.observe(item.tile)
+  }
+
   let previewing = 0
   function makePreviews () {
-    while (previewing < PREVIEW_PARALLEL) {
-      const next = items.find(it => it.preview === undefined && it.file.type.startsWith('image/') && !RAW.test(it.file.name))
-      if (!next) return
-      next.preview = ''
+    for (const item of waiting) {
+      if (previewing >= PREVIEW_PARALLEL) return
+      waiting.delete(item)
+      seen.unobserve(item.tile)
       previewing++
-      createImageBitmap(next.file, { resizeWidth: 180, resizeQuality: 'medium' })
-        .then(bmp => {
-          const canvas = document.createElement('canvas')
-          canvas.width = bmp.width
-          canvas.height = bmp.height
-          canvas.getContext('2d')?.drawImage(bmp, 0, 0)
-          bmp.close()
-          return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.7))
-        })
-        .then(blob => {
-          if (!blob) return
-          next.preview = URL.createObjectURL(blob)
-          const img = el('img')
-          img.alt = ''
-          img.src = next.preview
-          next.tile.prepend(img)
-          next.tile.classList.add('has-img')
-        })
+      previewSource(item.file)
+        .then(blob => showPreview(item, blob))
         .catch(() => { /* unsupported format: keep the label tile */ })
         .finally(() => { previewing--; makePreviews() })
     }
+  }
+
+  async function previewSource (file: File): Promise<Blob> {
+    if (DIRECT_IMG) return file
+    const bmp = await createImageBitmap(file, { resizeWidth: 180, resizeQuality: 'medium' })
+    const canvas = document.createElement('canvas')
+    canvas.width = bmp.width
+    canvas.height = bmp.height
+    canvas.getContext('2d')?.drawImage(bmp, 0, 0)
+    bmp.close()
+    return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('no preview')), 'image/jpeg', 0.7))
+  }
+
+  function showPreview (item: Item, blob: Blob): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = el('img')
+      const url = URL.createObjectURL(blob)
+      img.alt = ''
+      img.decoding = 'async'
+      img.onload = () => { item.tile.classList.add('has-img'); resolve() }
+      img.onerror = () => { URL.revokeObjectURL(url); img.remove(); reject(new Error('no preview')) }
+      img.src = url
+      item.tile.prepend(img)
+    })
   }
 
   function pump () {
@@ -227,7 +258,7 @@ export function createUploader (opts: UploaderOptions) {
         setState(item, 'uploading')
       },
       onSuccess: () => {
-        item.loaded = item.file.size
+        item.loaded = item.size
         item.uploadId = String(upload.url || '').split('/').pop()
         setState(item, 'saving')
         pump()
@@ -289,8 +320,8 @@ export function createUploader (opts: UploaderOptions) {
       const failed = items.filter(i => i.state === 'error').length
       const finished = added + dupes
       const isBusy = busy()
-      const bytesTotal = items.reduce((n, i) => n + (i.state === 'error' ? 0 : i.file.size), 0) || 1
-      const bytesDone = items.reduce((n, i) => n + (['done', 'duplicate', 'saving'].includes(i.state) ? i.file.size : i.state === 'error' ? 0 : i.loaded), 0)
+      const bytesTotal = items.reduce((n, i) => n + (i.state === 'error' ? 0 : i.size), 0) || 1
+      const bytesDone = items.reduce((n, i) => n + (['done', 'duplicate', 'saving'].includes(i.state) ? i.size : i.state === 'error' ? 0 : i.loaded), 0)
       const frac = Math.min(1, bytesDone / bytesTotal)
       sample(bytesDone)
       ringFill.style.strokeDashoffset = String(CIRC * (1 - frac))
