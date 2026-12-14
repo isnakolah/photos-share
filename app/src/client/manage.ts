@@ -5,8 +5,8 @@
 import { state } from './state.js'
 import { enterSelectMode, exitSelectMode } from './selection.js'
 import { computeLayoutAndRender } from './virtualisation.js'
-import { buildDataSource } from './lightbox.js'
-import type { InitParams } from '../shared/types.js'
+import { showAfterChange } from './lightbox.js'
+import type { GalleryItem, InitParams } from '../shared/types.js'
 import { $, api, showError, toast } from './common.js'
 import { avatar, mountPeoplePicker, plural, type Person } from './people.js'
 
@@ -30,6 +30,7 @@ function setCount (n: number) {
 // ----- deleting photos --------------------------------------------------------------
 
 let pending: string[] = []
+let fromViewer = false // deleting the photo that's open
 
 function openDelete (ids: string[]) {
   const dialog = $<HTMLDialogElement>('delete-dialog')
@@ -44,38 +45,98 @@ function openDelete (ids: string[]) {
   const trash = items.filter(it => it!.deleteKind === 'trash').length
   const remove = items.length - trash
   const skipped = ids.length - items.length
-  $('delete-title')!.textContent = 'Delete ' + plural(items.length, 'photo', 'photos') + '?'
-  summary.replaceChildren()
   const line = (text: string) => { const li = document.createElement('li'); li.textContent = text; summary.append(li) }
-  if (trash) line(`${plural(trash, 'photo', 'photos')} you added will go to the trash. You can restore them for 30 days.`)
-  if (remove) line(`${plural(remove, 'photo', 'photos')} other people added will be taken out of this album. They stay in their owner's account.`)
-  if (skipped) line(`${plural(skipped, 'photo isn\'t', 'photos aren\'t')} yours, so ${skipped === 1 ? 'it' : 'they'}'ll stay.`)
+  summary.replaceChildren()
+  fromViewer = ids.length === 1 && !!state.lightbox?.pswp
+  if (fromViewer) {
+    $('delete-title')!.textContent = 'Delete this photo?'
+    line(trash
+      ? 'It goes to your trash. You can restore it for 30 days.'
+      : `It comes out of the album. ${items[0]!.uploadedBy || 'Whoever added it'} keeps their own copy.`)
+  } else {
+    $('delete-title')!.textContent = 'Delete ' + plural(items.length, 'photo', 'photos') + '?'
+    if (trash) line(`${plural(trash, 'photo', 'photos')} you added will go to the trash. You can restore them for 30 days.`)
+    if (remove) line(`${plural(remove, 'photo', 'photos')} other people added will be taken out of this album. They stay in their owner's account.`)
+    if (skipped) line(`${plural(skipped, 'photo isn\'t', 'photos aren\'t')} yours, so ${skipped === 1 ? 'it' : 'they'}'ll stay.`)
+  }
   showError('delete-error', null)
   const confirm = $<HTMLButtonElement>('delete-confirm')!
-  confirm.textContent = 'Delete ' + plural(items.length, 'photo', 'photos')
+  confirm.textContent = fromViewer ? 'Delete' : 'Delete ' + plural(items.length, 'photo', 'photos')
   confirm.disabled = false
+  $('delete-keep')!.textContent = items.length === 1 ? 'Keep it' : 'Keep them'
   dialog.showModal()
+  confirm.focus() // so Enter confirms
 }
 
-/** Take deleted photos out of the grid and the lightbox without a reload. */
-export function removeFromPage (ids: string[]) {
-  const gone = new Set(ids)
-  state.lightbox?.pswp?.close()
-  state.items = state.items.filter(it => !gone.has(it.id))
-  for (const id of ids) state.selected.delete(id)
-  exitSelectMode()
+/**
+ * Photos came or went: redraw the grid. With a photo open, the viewer stays
+ * open and shows the one at `viewerIndex`.
+ */
+function itemsChanged (viewerIndex: number) {
   state.lastContainerW = 0 // force a full re-layout
   computeLayoutAndRender()
-  if (state.lightbox) state.lightbox.options.dataSource = buildDataSource()
+  showAfterChange(viewerIndex)
   setCount(state.items.length)
 }
 
+/**
+ * Take photos out of the grid and the viewer without a reload. If the open
+ * photo is one of them, the viewer moves to the previous one (or, for the
+ * first photo, the next).
+ */
+export function removeFromPage (ids: string[]) {
+  const gone = new Set(ids)
+  const open = state.lightbox?.pswp?.currIndex ?? 0
+  const before = state.items.slice(0, open).filter(it => !gone.has(it.id)).length
+  const openStays = !!state.items[open] && !gone.has(state.items[open].id)
+  state.items = state.items.filter(it => !gone.has(it.id))
+  for (const id of ids) state.selected.delete(id)
+  exitSelectMode()
+  itemsChanged(openStays ? before : before - 1)
+}
+
+/** Put a photo back where it was, e.g. when deleting it didn't work. */
+function putBack (item: GalleryItem, followers: string[]) {
+  if (state.items.some(it => it.id === item.id)) return
+  const here = new Map(state.items.map((it, i) => [it.id, i]))
+  const next = followers.find(id => here.has(id))
+  const at = next === undefined ? state.items.length : here.get(next)!
+  const open = state.lightbox?.pswp?.currIndex ?? 0
+  state.items.splice(at, 0, item)
+  itemsChanged(at <= open ? open + 1 : open)
+}
+
+interface Deleted { trashed: string[], removed: string[], refused: string[] }
+const deletePath = `/albums/${albumId}/assets/delete`
+
+/** From the open photo: move on at once and delete in the background. */
+async function deleteOpenPhoto (id: string) {
+  const at = state.items.findIndex(it => it.id === id)
+  if (at < 0) return
+  const item = state.items[at]
+  const followers = state.items.slice(at + 1).map(it => it.id)
+  removeFromPage([id])
+  try {
+    const r = await api<Deleted>('POST', deletePath, { ids: [id] }, true)
+    if (r.refused.includes(id)) throw new Error('That one couldn\'t be deleted')
+    toast('Deleted')
+  } catch (e) {
+    putBack(item, followers)
+    toast((e as Error).message.replace(/\.$/, '') + '. The photo is back.')
+  }
+}
+
 async function confirmDelete () {
+  if (fromViewer) {
+    $<HTMLDialogElement>('delete-dialog')?.close()
+    deleteOpenPhoto(pending[0])
+    return
+  }
   const confirm = $<HTMLButtonElement>('delete-confirm')!
   confirm.disabled = true
   confirm.textContent = 'Deleting…'
   try {
-    const r = await api<{ trashed: string[], removed: string[], refused: string[] }>('POST', `/albums/${albumId}/assets/delete`, { ids: pending })
+    const r = await api<Deleted>('POST', deletePath, { ids: pending })
     $<HTMLDialogElement>('delete-dialog')?.close()
     removeFromPage([...r.trashed, ...r.removed])
     const done = r.trashed.length + r.removed.length

@@ -9,7 +9,8 @@ import {
   ICON_FULLSCREEN,
   ICON_FULLSCREEN_EXIT,
   ICON_MOTION_PAUSE,
-  ICON_MOTION_PLAY
+  ICON_MOTION_PLAY,
+  ICON_TRASH
 } from './icons.js'
 
 // PhotoSwipe types are not bundled with the project. These two interfaces
@@ -154,6 +155,39 @@ export function registerDownloadButton (lightbox: LightboxInstance) {
         state.slideRefreshers.push(update)
       }
     })
+  })
+}
+
+/**
+ * Register the delete button, for whoever runs the album. It only asks; the
+ * confirmation and the deleting are in manage.ts. The Delete key does the same.
+ */
+export function registerDeleteButton (lightbox: LightboxInstance) {
+  const ask = () => {
+    const item = state.items[lightbox.pswp?.currIndex]
+    if (item?.deleteKind) document.dispatchEvent(new CustomEvent('ipp:delete-request', { detail: { ids: [item.id] } }))
+  }
+  lightbox.on('uiRegister', () => {
+    lightbox.pswp.ui.registerElement({
+      name: 'delete-button',
+      order: 9,
+      isButton: true,
+      ariaLabel: 'Delete',
+      html: ICON_TRASH,
+      onInit: (el: HTMLElement, pswp: PswpInstance) => {
+        el.title = 'Delete'
+        const update = () => { el.hidden = !state.items[pswp.currIndex]?.deleteKind }
+        update()
+        pswp.on('change', update)
+        el.addEventListener('click', ask)
+      }
+    })
+  })
+  lightbox.on('keydown', (e: { originalEvent: KeyboardEvent }) => {
+    const { key, target, repeat } = e.originalEvent
+    if ((key !== 'Delete' && key !== 'Backspace') || repeat || document.querySelector('dialog[open]')) return
+    if ((target as HTMLElement | null)?.closest?.('input, textarea')) return
+    ask()
   })
 }
 

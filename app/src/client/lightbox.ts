@@ -13,6 +13,7 @@ import {
   registerBackButton,
   registerCaption,
   registerUploader,
+  registerDeleteButton,
   registerDownloadButton,
   registerFullscreenButton,
   registerMotionButton
@@ -250,6 +251,7 @@ export function initLightbox () {
   registerMotionButton(state.lightbox)
   if (state.metadataConfig.descriptionInCaption) registerCaption(state.lightbox)
   registerUploader(state.lightbox)
+  if (state.living?.canDeleteAll) registerDeleteButton(state.lightbox)
   registerTalk(state.lightbox)
   if (state.metadataConfig.sidebarHasContent) registerSidebar(state.lightbox)
   // Lazy album items load their exif / description / filename on open; this
@@ -356,6 +358,40 @@ export function initLightbox () {
   if (!state.lightboxConfig.mobileArrows) docEl.classList.add('pswp-no-mobile-arrows')
 
   state.lightbox.init()
+}
+
+/**
+ * `state.items` changed while a photo is open: show the one now at `index`.
+ * PhotoSwipe remembers loaded photos by position, and every position after the
+ * change has shifted, so its three slides and its cache are rebuilt.
+ */
+export function showAfterChange (index: number) {
+  const lightbox = state.lightbox
+  if (!lightbox) return
+  lightbox.options.dataSource = buildDataSource()
+  const pswp = lightbox.pswp
+  if (!pswp || pswp.isDestroying) return
+  if (!state.items.length) {
+    pswp.close()
+    return
+  }
+  const target = Math.max(0, Math.min(index, state.items.length - 1))
+  pswp.mainScroll.moveIndexBy(0) // settle any swipe in progress
+  pswp.options.dataSource = lightbox.options.dataSource
+  loadedBitmapWidth.clear()
+  upgradedSlides.clear()
+  pswp.currIndex = target
+  pswp.potentialIndex = target
+  const holders = pswp.mainScroll.itemHolders
+  for (const holder of holders) {
+    holder.slide?.destroy()
+    holder.slide = undefined
+  }
+  pswp.contentLoader.destroy()
+  holders.forEach((holder: unknown, i: number) => pswp.setContent(holder, target - 1 + i, true))
+  pswp.currSlide?.setIsActive(true)
+  pswp.contentLoader.updateLazy(-1)
+  pswp.dispatch('change')
 }
 
 /**

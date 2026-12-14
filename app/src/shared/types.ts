@@ -114,6 +114,8 @@ export interface MetadataConfig {
 export interface LivingInit {
   me: string
   isOwner: boolean
+  // Album owner or admin: gets a delete button on every open photo
+  canDeleteAll: boolean
   albumOwner: { id: string, name: string }
   members: Array<{ id: string, name: string }>
   comments: boolean

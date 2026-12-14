@@ -219,7 +219,7 @@ export function Gallery (props: GalleryProps) {
               <p class="form-error" id="delete-error" hidden></p>
               <div class="dialog-actions">
                 <button class="btn btn-danger" type="button" id="delete-confirm">Delete</button>
-                <button class="btn btn-ghost" type="button" data-close>Keep them</button>
+                <button class="btn btn-ghost" type="button" data-close id="delete-keep">Keep them</button>
               </div>
             </form>
           </dialog>

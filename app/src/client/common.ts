@@ -30,12 +30,14 @@ export function toast (message: string, action?: { label: string, run: () => voi
   }, action ? 8000 : Math.max(3200, message.length * 70))
 }
 
-export async function api<T> (method: string, path: string, body?: unknown): Promise<T> {
+/** `keepalive` lets a small request finish even if the page is closed right after. */
+export async function api<T> (method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const res = await fetch('/api' + path, {
     method,
     headers: { 'X-Requested-With': 'photos-share', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
-    cache: 'no-store'
+    cache: 'no-store',
+    keepalive
   })
   const data = await res.json().catch(() => ({}))
   if (res.status === 401) location.href = '/login?next=' + encodeURIComponent(location.pathname)

@@ -287,7 +287,7 @@ function livingFor (account: Account, album: AlbumInfo, role: AlbumRole | undefi
       lookups: openLookups(album.id, me),
       hiddenForMe: hiddenForMeCount(me, album.id)
     },
-    init: { me, isOwner: role === 'owner', albumOwner: owner, members, comments: rules.comments, asks: rules.asks, hideWaiting: rules.hideWaiting, paused }
+    init: { me, isOwner: role === 'owner', canDeleteAll: role === 'owner' || account.isAdmin, albumOwner: owner, members, comments: rules.comments, asks: rules.asks, hideWaiting: rules.hideWaiting, paused }
   }
 }
 
